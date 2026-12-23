@@ -11,7 +11,8 @@ def to_flat_n83(obj: np.ndarray) -> np.ndarray:
     """Normalize object tensor to [N, 8, 3] for metric computation."""
     arr = np.asarray(obj)
     if tuple(arr.shape[-3:]) == (4, 2, 3):
-        return arr.reshape(-1, 8, 3)
+        ordered = np.concatenate([arr[..., :, 0, :], arr[..., :, 1, :]], axis=-2)
+        return ordered.reshape(-1, 8, 3)
     if tuple(arr.shape[-2:]) == (8, 3):
         return arr.reshape(-1, 8, 3)
     raise ValueError(
@@ -85,6 +86,7 @@ def save_evaluation_report(
         **{k: float(v) for k, v in metrics.items()},
         "mpjpe_avg_ski": float(ski_avg),
         "mpjpe_avg_pole": float(pole_avg),
+        "units": "dataset_coordinate_units",
     }
 
     txt_path = output_dir / f"{stem}.txt"
@@ -93,18 +95,18 @@ def save_evaluation_report(
         f.write("Equipment 3D Keypoint Prediction - Evaluation Report\n")
         f.write("=" * 60 + "\n\n")
         f.write(f"Total samples evaluated: {total_samples}\n\n")
-        f.write("Global Metrics:\n")
+        f.write("Global Metrics (dataset coordinate units):\n")
         f.write("-" * 60 + "\n")
-        f.write(f"  MPJPE (Mean Per Joint Position Error):  {metrics['mpjpe']:.4f} mm\n")
-        f.write(f"  PA-MPJPE (Procrustes Aligned):         {metrics['pa_mpjpe']:.4f} mm\n\n")
+        f.write(f"  MPJPE (Mean Per Joint Position Error):  {metrics['mpjpe']:.4f} coordinate units\n")
+        f.write(f"  PA-MPJPE (Procrustes Aligned):         {metrics['pa_mpjpe']:.4f} coordinate units\n\n")
         f.write("Per-Object Metrics:\n")
         f.write("-" * 60 + "\n")
-        f.write(f"  Left Ski MPJPE:   {metrics['mpjpe_left_ski']:.4f} mm\n")
-        f.write(f"  Right Ski MPJPE:  {metrics['mpjpe_right_ski']:.4f} mm\n")
-        f.write(f"  Left Pole MPJPE:  {metrics['mpjpe_left_pole']:.4f} mm\n")
-        f.write(f"  Right Pole MPJPE: {metrics['mpjpe_right_pole']:.4f} mm\n\n")
-        f.write(f"  Avg Ski Error:    {ski_avg:.4f} mm\n")
-        f.write(f"  Avg Pole Error:   {pole_avg:.4f} mm\n\n")
+        f.write(f"  Left Ski MPJPE:   {metrics['mpjpe_left_ski']:.4f} coordinate units\n")
+        f.write(f"  Right Ski MPJPE:  {metrics['mpjpe_right_ski']:.4f} coordinate units\n")
+        f.write(f"  Left Pole MPJPE:  {metrics['mpjpe_left_pole']:.4f} coordinate units\n")
+        f.write(f"  Right Pole MPJPE: {metrics['mpjpe_right_pole']:.4f} coordinate units\n\n")
+        f.write(f"  Avg Ski Error:    {ski_avg:.4f} coordinate units\n")
+        f.write(f"  Avg Pole Error:   {pole_avg:.4f} coordinate units\n\n")
         f.write("=" * 60 + "\n")
 
     json_path = output_dir / f"{stem}.json"

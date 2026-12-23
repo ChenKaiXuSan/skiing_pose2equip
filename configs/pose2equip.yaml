@@ -43,7 +43,7 @@ data:
   batch_size: 16
 
 model:
-  backbone: stgcn # pose2equip, stgcn, mlp, tcn, skeleton_transformer, stgcn_query, 3dcnn
+  backbone: stgcn # pose2equip, stgcn, mlp, normalized_anchor_mlp, tcn, skeleton_transformer, stgcn_query, 3dcnn
 
 train:
   # Training config
@@ -103,6 +103,7 @@ log_path: logs/train_unity/${experiment_tag}/${run_id}/fold_${train.fold}
 
 # python -m pose2equip.main model.backbone=stgcn data.load_frames=false
 # python -m pose2equip.main model.backbone=mlp data.load_frames=false
+# python -m pose2equip.main model.backbone=normalized_anchor_mlp data.load_frames=false
 # python -m pose2equip.main model.backbone=tcn data.load_frames=false
 # python -m pose2equip.main model.backbone=skeleton_transformer data.load_frames=false
 # python -m pose2equip.main model.backbone=stgcn_query data.load_frames=false

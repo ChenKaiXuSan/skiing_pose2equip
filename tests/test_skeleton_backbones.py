@@ -4,6 +4,7 @@ import torch
 
 from pose2equip.models.skeleton_backbones import (
     MLPBaselineNet,
+    NormalizedAnchorMLPNet,
     SkeletonTransformerNet,
     STGCNQueryNet,
     TCNBaselineNet,
@@ -27,6 +28,28 @@ class SkeletonBackboneTest(unittest.TestCase):
         model = MLPBaselineNet(num_joints=15, hidden_dim=32, num_equip_kpts=8)
         self._assert_sequence_output(model)
         self._assert_single_frame_output(model)
+
+    def test_normalized_anchor_mlp_forward_shapes(self):
+        model = NormalizedAnchorMLPNet(num_joints=15, hidden_dim=32, num_equip_kpts=8)
+        self._assert_sequence_output(model)
+        self._assert_single_frame_output(model)
+
+    def test_normalized_anchor_mlp_is_translation_invariant(self):
+        model = NormalizedAnchorMLPNet(
+            num_joints=15,
+            hidden_dim=32,
+            num_equip_kpts=8,
+            dropout=0.0,
+        )
+        model.eval()
+        x = torch.randn(2, 5, 15, 3)
+        shift = torch.tensor([12.0, -4.0, 7.5]).view(1, 1, 1, 3)
+
+        with torch.no_grad():
+            pred = model(x)["object_3d"]
+            shifted_pred = model(x + shift)["object_3d"]
+
+        self.assertTrue(torch.allclose(pred, shifted_pred, atol=1e-5))
 
     def test_tcn_baseline_forward_shapes(self):
         model = TCNBaselineNet(num_joints=15, hidden_dim=32, num_equip_kpts=8, num_layers=2)
@@ -56,7 +79,7 @@ class SkeletonBackboneTest(unittest.TestCase):
         self._assert_single_frame_output(model)
 
     def test_factory_builds_all_comparison_backbones(self):
-        for name in ["mlp", "tcn", "skeleton_transformer", "stgcn_query"]:
+        for name in ["mlp", "normalized_anchor_mlp", "tcn", "skeleton_transformer", "stgcn_query"]:
             with self.subTest(name=name):
                 model = build_skeleton_backbone(
                     name=name,

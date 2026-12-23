@@ -93,7 +93,7 @@ def train(hparams: DictConfig, dataset_idx, fold: int):
         monitor_metric = "val/mpjpe"
         monitor_mode = "min"
         ckpt_filename = "{epoch}-{val/loss:.4f}-{val/mpjpe:.4f}"
-    elif hparams.model.backbone in {"mlp", "tcn", "skeleton_transformer", "stgcn_query"}:
+    elif hparams.model.backbone in {"mlp", "normalized_anchor_mlp", "local_mlp", "normalized_mlp", "tcn", "skeleton_transformer", "stgcn_query"}:
         from .trainer.train_skeleton_backbone import SkeletonBackboneTrainer
 
         lit_module = SkeletonBackboneTrainer(hparams)
@@ -107,7 +107,7 @@ def train(hparams: DictConfig, dataset_idx, fold: int):
     else:
         raise ValueError(
             f"Unsupported model.backbone={hparams.model.backbone}. "
-            "Expected one of: pose2equip, stgcn, mlp, tcn, skeleton_transformer, stgcn_query, 3dcnn."
+            "Expected one of: pose2equip, stgcn, mlp, normalized_anchor_mlp, tcn, skeleton_transformer, stgcn_query, 3dcnn."
         )
 
     # * prepare data module

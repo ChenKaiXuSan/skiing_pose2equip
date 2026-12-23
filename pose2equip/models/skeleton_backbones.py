@@ -50,6 +50,31 @@ def _sinusoidal_encoding(length: int, dim: int, device: torch.device) -> torch.T
     return pe
 
 
+
+def _normalized_local_human_3d(
+    human_3d: torch.Tensor,
+    left_hip_idx: int = 6,
+    right_hip_idx: int = 7,
+    neck_idx: int = 14,
+) -> torch.Tensor:
+    """Convert human skeleton coordinates to a translation/scale-normalized frame."""
+    point_dim = human_3d.ndim - 2
+    max_idx = human_3d.shape[point_dim] - 1
+    idx = [left_hip_idx, right_hip_idx, neck_idx]
+    if any(i < 0 or i > max_idx for i in idx):
+        raise ValueError(f"Invalid local-normalization index in {idx}, valid range is [0, {max_idx}]")
+
+    hip_idx = torch.as_tensor([left_hip_idx, right_hip_idx], device=human_3d.device)
+    origin = human_3d.index_select(point_dim, hip_idx).mean(dim=point_dim, keepdim=True)
+    centered = human_3d - origin
+
+    neck = human_3d.index_select(point_dim, torch.as_tensor([neck_idx], device=human_3d.device))
+    torso_scale = torch.linalg.norm(neck - origin, dim=-1, keepdim=True)
+    spread_scale = torch.linalg.norm(centered, dim=-1, keepdim=True).mean(dim=point_dim, keepdim=True)
+    scale = torch.maximum(torso_scale, spread_scale).clamp_min(1e-4)
+    return centered / scale
+
+
 class MLPBaselineNet(nn.Module):
     """Per-frame MLP baseline: flattened skeleton -> equipment endpoints."""
 
@@ -82,6 +107,56 @@ class MLPBaselineNet(nn.Module):
         if j != self.num_joints or c != 3:
             raise ValueError(f"Expected [B,T,{self.num_joints},3], got {tuple(human_3d.shape)}")
         pred = self.net(human_3d.reshape(b * t, j * c))
+        pred = pred.reshape(b, t, self.num_equip, 2, 3)
+        return {"object_3d": _restore_output_shape(pred, single_frame_mode)}
+
+
+class NormalizedAnchorMLPNet(nn.Module):
+    """Per-frame MLP over local-normalized skeleton coordinates.
+
+    The trainer already restores anchor-relative offsets to absolute coordinates.
+    This model therefore keeps returning offsets, but removes global translation
+    and scale from the input skeleton before regression.
+    """
+
+    def __init__(
+        self,
+        num_joints: int = 15,
+        hidden_dim: int = 256,
+        num_equip_kpts: int = 8,
+        dropout: float = 0.1,
+        **_: object,
+    ) -> None:
+        super().__init__()
+        self.num_joints = int(num_joints)
+        self.num_equip = _validate_even_equipment_points(num_equip_kpts)
+        if self.num_equip != 4:
+            raise ValueError(
+                "NormalizedAnchorMLPNet expects 4 equipment point slots "
+                f"(8 flattened equipment keypoints), got {num_equip_kpts}"
+            )
+        in_dim = self.num_joints * 3
+        self.shared = nn.Sequential(
+            nn.LayerNorm(in_dim),
+            nn.Linear(in_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+        )
+        self.heads = nn.ModuleList(
+            [nn.Linear(hidden_dim, 2 * 3) for _ in range(self.num_equip)]
+        )
+
+    def forward(self, human_3d: torch.Tensor) -> dict[str, torch.Tensor]:
+        human_3d, single_frame_mode = _normalize_human_3d(human_3d)
+        b, t, j, c = human_3d.shape
+        if j != self.num_joints or c != 3:
+            raise ValueError(f"Expected [B,T,{self.num_joints},3], got {tuple(human_3d.shape)}")
+        local_human = _normalized_local_human_3d(human_3d)
+        feat = self.shared(local_human.reshape(b * t, j * c))
+        pred = torch.stack([head(feat).reshape(b * t, 2, 3) for head in self.heads], dim=1)
         pred = pred.reshape(b, t, self.num_equip, 2, 3)
         return {"object_3d": _restore_output_shape(pred, single_frame_mode)}
 
@@ -252,6 +327,8 @@ def build_skeleton_backbone(
     }
     if normalized == "mlp":
         return MLPBaselineNet(**common)
+    if normalized in {"normalized_anchor_mlp", "local_mlp", "normalized_mlp"}:
+        return NormalizedAnchorMLPNet(**common)
     if normalized == "tcn":
         return TCNBaselineNet(**common)
     if normalized in {"skeleton_transformer", "transformer"}:
@@ -266,5 +343,5 @@ def build_skeleton_backbone(
             num_heads=num_heads,
         )
     raise ValueError(
-        f"Unsupported skeleton backbone '{name}'. Expected one of: mlp, tcn, skeleton_transformer, stgcn_query."
+        f"Unsupported skeleton backbone '{name}'. Expected one of: mlp, normalized_anchor_mlp, tcn, skeleton_transformer, stgcn_query."
     )
